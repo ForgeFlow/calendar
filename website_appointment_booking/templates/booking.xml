@@ -102,7 +102,9 @@
                                             No available slots this month.
                                         </p>
                                         <a
+                                            t-if="has_next_month"
                                             t-attf-href="/book/#{booking_type.website_slug}/#{start_next.year}/#{start_next.month}"
+                                            rel="nofollow"
                                             class="btn btn-outline-primary btn-sm"
                                         >
                                             Try next month
@@ -120,9 +122,10 @@
                                             <div
                                                 class="o_wab_month_nav d-flex justify-content-between align-items-center mb-3"
                                             >
-                                                <t t-if="start > now">
+                                                <t t-if="has_previous_month">
                                                     <a
                                                         t-attf-href="/book/#{booking_type.website_slug}/#{start_previous.year}/#{start_previous.month}"
+                                                        rel="nofollow"
                                                         class="o_wab_nav_btn"
                                                         aria-label="Previous month"
                                                     >
@@ -134,13 +137,19 @@
                                                     class="o_wab_month_label"
                                                     t-out="start.strftime('%B %Y')"
                                                 />
-                                                <a
-                                                    t-attf-href="/book/#{booking_type.website_slug}/#{start_next.year}/#{start_next.month}"
-                                                    class="o_wab_nav_btn"
-                                                    aria-label="Next month"
-                                                >
-                                                    <i class="fa fa-chevron-right" />
-                                                </a>
+                                                <t t-if="has_next_month">
+                                                    <a
+                                                        t-attf-href="/book/#{booking_type.website_slug}/#{start_next.year}/#{start_next.month}"
+                                                        rel="nofollow"
+                                                        class="o_wab_nav_btn"
+                                                        aria-label="Next month"
+                                                    >
+                                                        <i
+                                                            class="fa fa-chevron-right"
+                                                        />
+                                                    </a>
+                                                </t>
+                                                <span t-else="" style="width:2.2rem" />
                                             </div>
 
                                             <!-- Calendar table -->

@@ -4,6 +4,7 @@
 
 import json
 from datetime import datetime
+from unittest.mock import patch
 
 from freezegun import freeze_time
 from lxml.html import fromstring
@@ -96,6 +97,91 @@ class TestWebsiteAppointmentBooking(HttpCase):
         """Month navigation links work."""
         page = self._url_xml("/book/test-booking/2021/3")
         self.assertTrue(page.cssselect('a[href*="/book/test-booking/2021/4"]'))
+
+    def test_booking_page_first_month(self):
+        """The current month links forward only."""
+        page = self._url_xml("/book/test-booking")
+        links = page.cssselect(".o_wab_empty_month a")
+        self.assertEqual(len(links), 1)
+        self.assertTrue(links[0].get("href").endswith("/book/test-booking/2021/3"))
+        self.assertEqual(links[0].get("rel"), "nofollow")
+
+    def test_booking_page_middle_month(self):
+        """A month inside the range links both ways, for people only."""
+        page = self._url_xml("/book/test-booking/2021/3")
+        links = page.cssselect(".o_wab_month_nav a")
+        self.assertEqual(
+            [link.get("aria-label") for link in links],
+            ["Previous month", "Next month"],
+        )
+        self.assertEqual({link.get("rel") for link in links}, {"nofollow"})
+
+    def test_booking_page_last_month(self):
+        """The last allowed month renders without a link to the next one."""
+        response = self.url_open("/book/test-booking/2021/4")
+        self.assertEqual(response.status_code, 200)
+        page = fromstring(response.content)
+        self.assertTrue(page.cssselect(".o_wab_month_label:contains('April 2021')"))
+        self.assertFalse(page.cssselect('a[href*="/book/test-booking/2021/5"]'))
+        self.assertFalse(page.cssselect("[aria-label='Next month']"))
+        self.assertTrue(page.cssselect("[aria-label='Previous month']"))
+        self.assertEqual(len(page.cssselect(".o_wab_month_nav > *")), 3)
+
+    def test_booking_page_out_of_range(self):
+        """Months out of range or invalid are a 404 and compute no slots."""
+        paths = (
+            "2021/5",
+            "2021/1",
+            "2021/13",
+            "2021/0",
+            "0/3",
+            "2310/1",
+            f"{10**20}/1",
+        )
+        with patch.object(
+            type(self.env["resource.booking"]), "_get_available_slots"
+        ) as get_available_slots:
+            for path in paths:
+                with self.subTest(path=path):
+                    response = self.url_open(f"/book/test-booking/{path}")
+                    self.assertEqual(response.status_code, 404)
+        get_available_slots.assert_not_called()
+
+    def test_booking_page_single_month(self):
+        """With one bookable month, an empty month offers no way forward."""
+        self.rbt.website_booking_months = 1
+        page = self._url_xml("/book/test-booking")
+        self.assertTrue(page.cssselect(".o_wab_empty_month"))
+        self.assertFalse(page.cssselect(".o_wab_empty_month a"))
+        self.assertNotIn("Try next month", page.text_content())
+        response = self.url_open("/book/test-booking/2021/3")
+        self.assertEqual(response.status_code, 404)
+
+    def test_booking_page_hides_slots_after_range(self):
+        """Slots of the month after the range are not offered in any timezone.
+
+        Monday 2021-03-01 08:00 UTC is still February 28 in Honolulu.
+        """
+        url = "/book/test-booking?tz=Pacific/Honolulu"
+        self.assertTrue(self._url_xml(url).cssselect("#o_wab_slot_data"))
+        self.rbt.website_booking_months = 1
+        self.assertFalse(self._url_xml(url).cssselect("#o_wab_slot_data"))
+
+    def test_booking_page_current_month_ignores_visitor_tz(self):
+        """The default month is the resource's one, not the visitor's."""
+        with freeze_time("2021-02-28 23:30:00", tick=True):
+            page = self._url_xml("/book/test-booking?tz=Pacific/Auckland")
+            self.assertTrue(page.cssselect('a[href*="/book/test-booking/2021/3"]'))
+            self.assertFalse(page.cssselect('a[href*="/book/test-booking/2021/4"]'))
+
+    def test_booking_month_range_uses_resource_tz(self):
+        """The range starts at the month of the resource calendar timezone."""
+        self.rbt.resource_calendar_id.tz = "Pacific/Auckland"
+        with freeze_time("2021-02-28 23:30:00", tick=True):
+            response = self.url_open("/book/test-booking/2021/2")
+            self.assertEqual(response.status_code, 404)
+            response = self.url_open("/book/test-booking/2021/5")
+            self.assertEqual(response.status_code, 200)
 
     def test_booking_form_has_guard_fields(self):
         """The confirm form ships the honeypot and reCAPTCHA inputs."""
@@ -232,6 +318,24 @@ class TestWebsiteAppointmentBooking(HttpCase):
         )
         self.assertIn("error=slot_taken", response.url)
         self.assertFalse(self._booking_for("late@example.com"))
+
+    def test_confirm_rejects_month_out_of_range(self):
+        """A valid slot after the last bookable month cannot be booked."""
+        response = self._confirm(
+            {
+                "name": "Too Early",
+                "email": "early@example.com",
+                "when": "2021-05-03T10:00:00+00:00",
+            }
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(
+            response.url.endswith("/book/test-booking?error=slot_taken"), response.url
+        )
+        self.assertFalse(self._booking_for("early@example.com"))
+        self.assertFalse(
+            self.env["res.partner"].search([("email", "=", "early@example.com")])
+        )
 
     def test_error_code_unknown_is_ignored(self):
         """Arbitrary text in ``?error=`` is never rendered."""

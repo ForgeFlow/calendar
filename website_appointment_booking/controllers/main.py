@@ -4,7 +4,7 @@
 
 import json
 import logging
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
 import pytz
 from dateutil.parser import isoparse
@@ -123,6 +123,19 @@ class WebsiteAppointmentBooking(http.Controller):
             partner.name = name
         return partner
 
+    def _get_booking_month_range(self, booking_type):
+        """First day of the first and of the last month open to the public.
+
+        Months are those of the resource calendar timezone, whatever timezone
+        the visitor displays.
+        """
+        resource_tz = pytz.timezone(booking_type.resource_calendar_id.tz or "UTC")
+        first_month = datetime.now(resource_tz).date().replace(day=1)
+        last_month = first_month + relativedelta(
+            months=booking_type.website_booking_months - 1
+        )
+        return first_month, last_month
+
     def _create_phantom_booking(self, booking_type, tz=None):
         """Create an in-memory booking for slot computation.
 
@@ -162,6 +175,16 @@ class WebsiteAppointmentBooking(http.Controller):
             for slot in day_slots
         )
 
+    @staticmethod
+    def _filter_slots_before(slots, stop):
+        """Keep the slots starting before ``stop``, dropping the emptied days."""
+        result = {}
+        for day, day_slots in slots.items():
+            kept = [slot for slot in day_slots if slot < stop]
+            if kept:
+                result[day] = kept
+        return result
+
     def _serialize_slots(self, slots, time_format, effective_tz=None):
         """Serialize slot data to a JSON-safe list of dicts.
 
@@ -200,8 +223,12 @@ class WebsiteAppointmentBooking(http.Controller):
         Extension point: modules adding blocks to the page override this and
         enrich the returned dict. ``padded_slots`` (tz-aware datetimes per
         day, one day of padding on each side of the month) is exposed for
-        them and is not rendered as such.
+        them and is not rendered as such. Slots after the last bookable month
+        are left out of it, since the confirm route refuses them.
         """
+        first_month, last_month = self._get_booking_month_range(booking_type)
+        if year is None and month is None:
+            year, month = first_month.year, first_month.month
         resource_tz = booking_type.resource_calendar_id.tz or "UTC"
         # ``?tz=`` overrides the bucketing timezone for the calendar grid.
         # Invalid values silently fall back to the resource tz.
@@ -220,7 +247,15 @@ class WebsiteAppointmentBooking(http.Controller):
         padded_stop = (
             start + relativedelta(months=1) + booking_duration + timedelta(days=1)
         )
-        padded_slots = phantom._get_available_slots(padded_start, padded_stop)
+        range_stop = pytz.timezone(resource_tz).localize(
+            datetime.combine(last_month + relativedelta(months=1), time.min)
+        )
+        padded_slots = self._filter_slots_before(
+            phantom._get_available_slots(padded_start, padded_stop), range_stop
+        )
+        calendar_ctx["slots"] = self._filter_slots_before(
+            calendar_ctx["slots"], range_stop
+        )
         slot_data = self._serialize_slots(padded_slots, time_format, effective_tz)
 
         values = {
@@ -232,6 +267,8 @@ class WebsiteAppointmentBooking(http.Controller):
             "effective_tz": effective_tz,
             "padded_slots": padded_slots,
             "honeypot_field": HONEYPOT_FIELD,
+            "has_previous_month": start.date() > first_month,
+            "has_next_month": start.date() < last_month,
         }
         values.update(calendar_ctx)
         return values
@@ -251,10 +288,22 @@ class WebsiteAppointmentBooking(http.Controller):
         sitemap=sitemap_booking,
     )
     def booking_page(self, slug, year=None, month=None, **kwargs):
-        """Render the public booking page for a given booking type."""
+        """Render the public booking page for a given booking type.
+
+        Months that do not exist or are outside the bookable range are a 404,
+        raised before computing any slot.
+        """
         booking_type = self._get_booking_type(slug)
         if not booking_type:
             raise NotFound()
+        if year is not None or month is not None:
+            try:
+                requested_month = date(year, month, 1)
+            except (OverflowError, ValueError) as exc:
+                raise NotFound() from exc
+            first_month, last_month = self._get_booking_month_range(booking_type)
+            if not first_month <= requested_month <= last_month:
+                raise NotFound()
         values = self._prepare_booking_page_values(booking_type, year, month, **kwargs)
         return request.render("website_appointment_booking.booking_page", values)
 
@@ -301,6 +350,9 @@ class WebsiteAppointmentBooking(http.Controller):
         # The month-navigation path is anchored to resource-tz months.
         resource_tz = booking_type.resource_calendar_id.tz or "UTC"
         resource_when = when_tz_aware.astimezone(pytz.timezone(resource_tz))
+        first_month, last_month = self._get_booking_month_range(booking_type)
+        if not first_month <= resource_when.date().replace(day=1) <= last_month:
+            return self._redirect_error(slug, "slot_taken")
         month_path = f"/{resource_when.year}/{resource_when.month}"
         if not self._is_available_slot(booking_type, when_naive):
             return self._redirect_error(slug, "slot_taken", month_path)

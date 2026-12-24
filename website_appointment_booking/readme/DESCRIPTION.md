@@ -10,6 +10,8 @@ Key features:
 - Public booking page at `/book/<slug>` for each published booking type,
   listed in the website sitemap
 - Monthly calendar showing available time slots based on resource availability
+- Limited number of bookable months per booking type, so neither visitors nor
+  crawlers can browse the calendar endlessly
 - Slots displayed in the visitor's timezone, with a selector to switch
 - Server-rendered slot data: no extra AJAX calls needed
 - Automatic partner creation or reuse based on visitor email

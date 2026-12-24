@@ -70,6 +70,16 @@ class TestResourceBookingTypeWebsite(TransactionCase):
         with self.assertRaises(ValidationError):
             rbt.is_published = True
 
+    def test_booking_months_at_least_one(self):
+        """The public page always shows the current month."""
+        self.assertEqual(self.rbt.website_booking_months, 3)
+        with self.assertRaisesRegex(ValidationError, "at least 1"):
+            self.rbt.website_booking_months = 0
+        with Form(self.rbt) as form:
+            form.website_published = True
+            form.website_booking_months = 1
+        self.assertEqual(self.rbt.website_booking_months, 1)
+
     def test_website_url(self):
         """The mixin URL points at the public page."""
         self.rbt.website_slug = "consult"
