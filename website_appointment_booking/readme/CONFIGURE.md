@@ -15,9 +15,12 @@ To publish a booking type on the website:
    the **Go to Website** smart button).
 6. Optionally customize the **Website Slug** (auto-generated from the name,
    normalised to lowercase letters, digits and dashes).
-7. Optionally add a **Website Description** that will appear on the booking
+7. Set the **Bookable Months**: how many calendar months visitors can browse
+   and book, counting the current one. The default, 3, opens the current month
+   and the next two.
+8. Optionally add a **Website Description** that will appear on the booking
    page.
-8. The booking page is now accessible at ``/book/<slug>``.
+9. The booking page is now accessible at ``/book/<slug>``.
 
 To protect the public form against bots beyond the built-in honeypot,
 configure a reCAPTCHA v3 site key and secret under **Website > Settings**.

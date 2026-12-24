@@ -23,6 +23,14 @@ class ResourceBookingType(models.Model):
         sanitize_attributes=False,
         help="Introductory text displayed on the public booking page.",
     )
+    website_booking_months = fields.Integer(
+        string="Bookable Months",
+        default=3,
+        required=True,
+        help="Number of calendar months visitors can browse and book on the public "
+        "booking page, counting the current one: 3 means the current month and the "
+        "next two.",
+    )
 
     _sql_constraints = [
         (
@@ -56,6 +64,17 @@ class ResourceBookingType(models.Model):
                 raise ValidationError(
                     self.env._(
                         "A website slug is required to publish '%(name)s'.",
+                        name=record.display_name,
+                    )
+                )
+
+    @api.constrains("website_booking_months")
+    def _check_website_booking_months(self):
+        for record in self:
+            if record.website_booking_months < 1:
+                raise ValidationError(
+                    self.env._(
+                        "The bookable months of '%(name)s' must be at least 1.",
                         name=record.display_name,
                     )
                 )

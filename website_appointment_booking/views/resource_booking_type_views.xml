@@ -20,6 +20,10 @@
                         <field name="website_published" />
                         <field name="website_slug" invisible="not website_published" />
                         <field
+                            name="website_booking_months"
+                            invisible="not website_published"
+                        />
+                        <field
                             name="website_url"
                             widget="url"
                             invisible="not website_published"

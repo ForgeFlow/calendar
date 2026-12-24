@@ -2,7 +2,8 @@ Once a booking type is published:
 
 1. Share the URL `/book/<slug>` with your clients or embed it on your website.
 2. Visitors see a monthly calendar with available days highlighted, in their
-   own timezone; a dropdown lets them display another one.
+   own timezone; a dropdown lets them display another one. They can move
+   between the current month and the last one allowed by **Bookable Months**.
 3. Clicking a day reveals the available time slots for that day.
 4. Clicking a time slot shows a simple form asking for name and email.
 5. Upon confirmation, a `resource.booking` record is created and confirmed
